@@ -32,14 +32,17 @@ extension FastCSV {
 
         /// Pre-allocated storage for field pointers
         private var storage: UnsafeMutableBufferPointer<UnsafeBufferPointer<UInt8>>
-        /// Known column count from row 1
-        private let columnCount: Int
+        /// Column count from row 1; with `variableColumnCount`, the widest row so far
+        private var columnCount: Int
+        /// Whether a row wider than `columnCount` grows the storage instead of being cut
+        private let variableColumnCount: Bool
         /// Tracks cleanup state for the pre-allocated storage
         private let cleanupState: CleanupTracker
 
         /// Reads the first row to discover column count, returns the parser and the first row data.
         static func create(reader: ByteStreamReader, delimiter: Delimiter, readBufferSize: Int,
-                           noQuotes: Bool = false) -> (parser: CSVParser, firstRow: FirstRowResult)
+                           noQuotes: Bool = false,
+                           variableColumnCount: Bool = false) -> (parser: CSVParser, firstRow: FirstRowResult)
         {
             let chunkReader = ByteChunkReader(reader: reader, readBufferSize: readBufferSize)
 
@@ -154,6 +157,7 @@ extension FastCSV {
                 fieldStartPosition: fieldStartPosition,
                 storage: storage,
                 columnCount: colCount,
+                variableColumnCount: variableColumnCount,
             )
 
             let firstRow = FirstRowResult(
@@ -166,7 +170,7 @@ extension FastCSV {
 
         private init(chunkReader: ByteChunkReader, delimiter: Delimiter, noQuotes: Bool,
                      fieldStartPosition: Int, storage: UnsafeMutableBufferPointer<UnsafeBufferPointer<UInt8>>,
-                     columnCount: Int)
+                     columnCount: Int, variableColumnCount: Bool)
         {
             self.chunkReader = chunkReader
             self.delimiter = delimiter
@@ -175,6 +179,7 @@ extension FastCSV {
             self.fieldStartPosition = fieldStartPosition
             self.storage = storage
             self.columnCount = columnCount
+            self.variableColumnCount = variableColumnCount
             currentRowNumber = 2
         }
 
@@ -218,7 +223,7 @@ extension FastCSV {
                     }
 
                     if chunkReader.currentPosition > fieldStartPosition, let bytes = chunkReader.currentBytes {
-                        if currentFieldIndex < columnCount {
+                        if currentFieldIndex < columnCount || growStorage() {
                             storage[currentFieldIndex] = createFieldPointer(
                                 from: fieldStartPosition,
                                 to: chunkReader.currentPosition,
@@ -268,7 +273,7 @@ extension FastCSV {
                             continue
                         }
                     } else if !inQuote, byte == delimiter.fieldByte {
-                        if currentFieldIndex < columnCount {
+                        if currentFieldIndex < columnCount || growStorage() {
                             if chunkReader.currentPosition > fieldStartPosition {
                                 storage[currentFieldIndex] = createFieldPointer(
                                     from: fieldStartPosition,
@@ -294,7 +299,7 @@ extension FastCSV {
                             fieldStart: fieldStartPosition, bytes: bytes,
                         )
 
-                        if currentFieldIndex < columnCount {
+                        if currentFieldIndex < columnCount || growStorage() {
                             if fieldEnd > fieldStartPosition {
                                 storage[currentFieldIndex] = createFieldPointer(
                                     from: fieldStartPosition,
@@ -348,7 +353,7 @@ extension FastCSV {
 
                 if chunkReader.isFinished {
                     if chunkReader.currentPosition > fieldStartPosition, let bytes = chunkReader.currentBytes {
-                        if currentFieldIndex < columnCount {
+                        if currentFieldIndex < columnCount || growStorage() {
                             storage[currentFieldIndex] = createFieldPointer(
                                 from: fieldStartPosition,
                                 to: chunkReader.currentPosition,
@@ -377,7 +382,7 @@ extension FastCSV {
                     let byte = bytes[chunkReader.currentPosition]
 
                     if byte == delimiter.fieldByte {
-                        if currentFieldIndex < columnCount {
+                        if currentFieldIndex < columnCount || growStorage() {
                             if chunkReader.currentPosition > fieldStartPosition {
                                 storage[currentFieldIndex] = createFieldPointer(
                                     from: fieldStartPosition,
@@ -403,7 +408,7 @@ extension FastCSV {
                             fieldStart: fieldStartPosition, bytes: bytes,
                         )
 
-                        if currentFieldIndex < columnCount {
+                        if currentFieldIndex < columnCount || growStorage() {
                             if fieldEnd > fieldStartPosition {
                                 storage[currentFieldIndex] = createFieldPointer(
                                     from: fieldStartPosition,
@@ -453,6 +458,22 @@ extension FastCSV {
         }
 
         // MARK: - Helpers
+
+        /// With `variableColumnCount`, doubles the field storage so a row wider than any
+        /// before it keeps all its fields, and returns true; otherwise returns false.
+        /// The fields already stored for the current row are carried over.
+        private mutating func growStorage() -> Bool {
+            guard variableColumnCount else { return false }
+            let newCount = max(columnCount * 2, columnCount + 1)
+            let grown = UnsafeMutableBufferPointer<UnsafeBufferPointer<UInt8>>.allocate(capacity: newCount)
+            for index in 0 ..< newCount {
+                grown[index] = index < columnCount ? storage[index] : UnsafeBufferPointer<UInt8>(start: nil, count: 0)
+            }
+            storage.deallocate()
+            storage = grown
+            columnCount = newCount
+            return true
+        }
 
         private func createFieldPointer(from startPosition: Int, to endPosition: Int,
                                         in bytes: UnsafePointer<UInt8>) -> UnsafeBufferPointer<UInt8>

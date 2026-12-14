@@ -238,6 +238,18 @@ Skip quote detection for a ~9% speed boost when your data has no quoted fields:
 let config = CSVConfig(assumeNoQuotes: true)
 ```
 
+### Variable column count
+
+By default the first row sets the width: a longer row is cut to it, and a row of another width carries a row error. For files with a preamble (a title line before the table) or ragged rows, let every row return all of its fields:
+
+```swift
+let config = CSVConfig(delimiter: CSVFormat.semiColonSeparated.delimiter, variableColumnCount: true)
+let rows = try FastCSV.makeArrayRows(fromPath: "statement.csv", hasHeaders: false, config: config)
+for row in rows {
+    print(row.count) // as many fields as this row has
+}
+```
+
 ### Custom headers
 
 For files without a header row:
