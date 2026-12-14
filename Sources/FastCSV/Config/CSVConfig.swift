@@ -26,16 +26,26 @@ public struct CSVConfig {
     /// override is provided.
     public let dateStrategy: CSVDateStrategy
 
+    /// Whether rows may have different numbers of fields. Ignored by the writer.
+    /// By default the first row sets the width: a longer row is cut to it and a row of
+    /// another width carries a `rowError`. When this is true every row returns all of its
+    /// fields, however many, and no row is flagged for its width. Useful for files with
+    /// a preamble (a title or account line before the table) or ragged rows, where the
+    /// caller works out the table itself.
+    public let variableColumnCount: Bool
+
     public init(
         delimiter: Delimiter? = nil,
         readBufferSize: Int = 256 * 1024,
         assumeNoQuotes: Bool = false,
         dateStrategy: CSVDateStrategy = .iso8601Date,
+        variableColumnCount: Bool = false,
     ) {
         self.delimiter = delimiter ?? CSVFormat.csv.delimiter
         self.readBufferSize = readBufferSize
         self.assumeNoQuotes = assumeNoQuotes
         self.dateStrategy = dateStrategy
+        self.variableColumnCount = variableColumnCount
     }
 }
 

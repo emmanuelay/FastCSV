@@ -22,6 +22,8 @@ public extension FastCSV {
         public let headers: [String]
         /// Quote character used by the parser (needed by Decodable layer)
         public let quoteChar: UInt8
+        /// Whether rows of another width than the headers are expected, not errors
+        private let variableColumnCount: Bool
 
         /// Pre-allocated arrays for reuse
         private var valueBuffer: [CSVValue]
@@ -34,6 +36,7 @@ public extension FastCSV {
         init(reader: ByteStreamReader, hasHeaders: Bool, customHeaders: [String] = [], config: CSVParserConfig) throws {
             let finalConfig = config
             quoteChar = finalConfig.delimiter.quoteByte
+            variableColumnCount = finalConfig.variableColumnCount
 
             var rowIter = CSVRowIterator(reader: reader, config: finalConfig)
 
@@ -98,7 +101,7 @@ public extension FastCSV {
                 }
 
                 var error: CSVError?
-                if !headers.isEmpty, buffered.count != headers.count {
+                if !variableColumnCount, !headers.isEmpty, buffered.count != headers.count {
                     error = CSVError.rowError(
                         row: rowNumber,
                         message: "Row \(rowNumber) has \(buffered.count) columns, expected \(headers.count).",
@@ -127,7 +130,7 @@ public extension FastCSV {
 
             var error = result.parsingError
 
-            if !headers.isEmpty, fieldCount != headers.count, error == nil {
+            if !variableColumnCount, !headers.isEmpty, fieldCount != headers.count, error == nil {
                 error = CSVError.rowError(
                     row: rowNumber,
                     message: "Row \(rowNumber) has \(fieldCount) columns, expected \(headers.count).",

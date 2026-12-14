@@ -20,6 +20,7 @@ extension FastCSV {
                 delimiter: config.delimiter,
                 readBufferSize: config.readBufferSize,
                 noQuotes: config.assumeNoQuotes,
+                variableColumnCount: config.variableColumnCount,
             )
             parser = result.parser
             firstRow = result.firstRow
